@@ -1,0 +1,19 @@
+# JetBrains MPS
+source_gen/
+source_gen.caches/
+classes_gen/
+test_gen/
+test_gen.caches/
+.mps/workspace.xml
+.mps/shelf/
+# Runtime build
+runtime/build/
+*.class
+# Generated outputs
+out/
+# LaTeX intermedios
+*.aux
+*.log
+*.out
+# LibreOffice
+.~lock.*#
