@@ -10,12 +10,13 @@ Domus es un lenguaje para describir hogares inteligentes: habitaciones, sensores
 | `languages/domus.runtime` | Razonador en Java: `Logica` (FND/SAT), `Simulador` (punto fijo), `Analizador` (DOM-01…22), `Informe`, `GeneradorPython`, `TablaEscenario`, `Domus` (fachada) |
 | `languages/domus.sandbox` | Modelo `domus.sandbox`, válido: CasaInteligente, Oficina, Invernadero y sus escenarios. Modelo `domus.sandbox.invalidos`: CasaErroresTipos, CasaConflictos, CasaOscilante, EventosInvalidos, TardeCalurosa, ExpectativaFalsa |
 | `languages/domus.tests` | `PruebasDomus` (`jetbrains.mps.lang.test`): anotaciones *has error / has warning / has type* y métodos de prueba |
-| `runtime/` | Fuentes Java del razonador, `probar.sh` (19 pruebas unitarias sin abrir MPS) y `escalabilidad.sh` (experimento de complejidad, ver `docs/teoria.md` §7) |
+| `verificacion/` | Compilación por consola con MPS 2026.2 (`mps-make.ps1`, `build-mps.xml`) y pruebas de los controladores generados (`probar_controladores.py`) |
+| `runtime/` | Fuentes Java del razonador, `probar.sh` / `probar.ps1` (19 pruebas unitarias sin abrir MPS, en macOS/Linux o en Windows) y `escalabilidad.sh` (experimento de complejidad, ver `docs/teoria.md` §7) |
 | `docs/` | `hito1/propuesta.pdf` (Hito 1), `teoria.md` (mapeo con la Teoría de la Computación y análisis de complejidad, limitaciones y trabajo futuro), `Domus_como_funciona.docx` (manual con capturas) y `guion_video.md` |
 
 ## Uso
 
-1. Abrir la carpeta en MPS 2026.2 y ejecutar **Build → Rebuild Project**.
+1. Abrir la carpeta en MPS 2026.2. En Windows, ábrela **fuera de OneDrive** (por ejemplo, en `C:\Users\<usuario>\MPSProjects`). La primera vez después de clonar: clic derecho en `domus.runtime` → **Rebuild Solution**, y luego **Build → Rebuild Project**. Si aparece *Check Before Generation*, pulsa *Ignore Errors*.
 2. Abrir los modelos del sandbox. Los errores, advertencias e información del razonador aparecen en el editor.
 3. Hacer **Make** de `domus.sandbox`. Esto genera `languages/domus.sandbox/source_gen/domus/sandbox/*.py` (controladores) y `*.md` (informes).
    ```bash
@@ -24,6 +25,20 @@ Domus es un lenguaje para describir hogares inteligentes: habitaciones, sensores
    python3 CasaInteligente.py -i                  # modo interactivo
    ```
 4. Pruebas: clic derecho en el modelo `domus.tests@tests` → *Run tests*. Pruebas offline del razonador: `runtime/probar.sh`.
+
+## Compilar y probar sin abrir MPS (Windows)
+
+Sirve para comprobar el proyecto sin abrir el IDE y para que cualquier integrante reproduzca la compilación. Se probó con **MPS 2026.2** (build 262.11879.701) y **JBR 25**.
+
+```powershell
+.\verificacion\mps-make.ps1                                 # generación + TextGen + compilación (≈ 3 min)
+python verificacion\probar_controladores.py .               # prueba los controladores .py generados
+.\runtime\probar.ps1 -Repo .                                # pruebas unitarias del razonador + escalabilidad
+```
+
+- `mps-make.ps1` busca MPS en `%LOCALAPPDATA%\Programs\MPS-2026.2\MPS 2026.2` y un JBR en `<MPS>\jbr` o en `C:\Program Files\JetBrains\*\jbr`. Si están en otro lugar, se indican con `-MpsHome` y `-Java`.
+- `probar_controladores.py` comprueba el código de salida de cada controlador (0 = expectativas OK, 1 = evento rechazado, 2 = oscilación, 3 = expectativa incumplida). También comprueba que las entradas mal escritas (`-h`, `sensor` sin `=`, valores no numéricos, líneas inválidas en `-i`) **nunca** terminen en un *traceback* de Python.
+- Las pruebas `jetbrains.mps.lang.test` se ejecutan desde el IDE: clic derecho en `domus.tests@tests` → *Run tests*.
 
 ## Códigos del razonador
 

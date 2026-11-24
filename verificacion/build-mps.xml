@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Compila (make) el proyecto Domus con MPS 2026.2 sin abrir la interfaz y ejecuta las pruebas jetbrains.mps.lang.test.
+     Uso: ver Verificacion/mps-make.ps1 -->
+<project name="domus-verificacion" default="todo">
+  <property environment="env"/>
+  <property name="mps.home" location="${env.MPS_HOME}"/>
+  <property name="repo" location=".."/>
+  <property name="reportes" location="reportes"/>
+  <taskdef resource="jetbrains/mps/build/ant/antlib.xml">
+    <classpath>
+      <fileset dir="${mps.home}/lib" includes="*.jar"/>
+      <fileset dir="${mps.home}/lib/ant/lib" includes="ant-mps.jar"/>
+    </classpath>
+  </taskdef>
+
+  <target name="make">
+    <mps.make mpsHome="${mps.home}" fork="true" failOnError="true" logLevel="info">
+      <jvmargs>
+        <arg value="-Xmx3g"/>
+        <arg value="-ea"/>
+      </jvmargs>
+      <module file="${repo}/languages/domus/domus.mpl"/>
+      <module file="${repo}/languages/domus.runtime/domus.runtime.msd"/>
+      <module file="${repo}/languages/domus.sandbox/domus.sandbox.msd"/>
+      <module file="${repo}/languages/domus.tests/domus.tests.msd"/>
+    </mps.make>
+  </target>
+
+  <target name="test">
+    <mkdir dir="${reportes}"/>
+    <launchtests mpsHome="${mps.home}" fork="true" haltOnFailure="false" reports="${reportes}">
+      <project path="${repo}"/>
+      <testmodules>
+        <fileset file="${repo}/languages/domus.tests/domus.tests.msd"/>
+      </testmodules>
+    </launchtests>
+  </target>
+
+  <target name="todo" depends="make,test"/>
+</project>

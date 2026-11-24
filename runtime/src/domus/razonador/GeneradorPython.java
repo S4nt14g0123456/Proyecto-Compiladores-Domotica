@@ -139,8 +139,19 @@ public class GeneradorPython {
       "        return 1\n" +
       "    if t in (\"false\", \"no\", \"inactivo\", \"off\"):\n" +
       "        return 0\n" +
-      "    return int(t)\n\n\n" +
+      "    try:\n" +
+      "        return int(t)\n" +
+      "    except ValueError:\n" +
+      "        raise ValueError(\"valor no numérico: '%s'\" % texto.strip())\n\n\n" +
+      "def leer(texto):\n" +
+      "    if \"=\" not in texto:\n" +
+      "        raise ValueError(\"se esperaba sensor=valor y se recibió '%s'\" % texto)\n" +
+      "    n, v = texto.split(\"=\", 1)\n" +
+      "    return n.strip(), valor(v)\n\n\n" +
       "def main(argv):\n" +
+      "    if argv and argv[0] in (\"-h\", \"--help\"):\n" +
+      "        print(__doc__)\n" +
+      "        return 0\n" +
       "    s, a = estado_inicial()\n" +
       "    print(\"[0] configuración inicial\")\n" +
       "    a = estabilizar(s, a)\n" +
@@ -148,13 +159,27 @@ public class GeneradorPython {
       "    if argv and argv[0] == \"-i\":\n" +
       "        print(\"Escriba sensor=valor (vacío para salir)\")\n" +
       "        while True:\n" +
-      "            linea = input(\"> \").strip()\n" +
+      "            try:\n" +
+      "                linea = input(\"> \").strip()\n" +
+      "            except EOFError:\n" +
+      "                return 0\n" +
       "            if not linea:\n" +
       "                return 0\n" +
-      "            n, v = linea.split(\"=\")\n" +
-      "            a = aplicar(s, a, n.strip(), valor(v))\n" +
+      "            try:\n" +
+      "                n, v = leer(linea)\n" +
+      "                a = aplicar(s, a, n, v)\n" +
+      "            except Oscilacion as e:\n" +
+      "                print(\"    !! \" + str(e))\n" +
+      "                return 2\n" +
+      "            except ValueError as e:\n" +
+      "                print(\"    !! \" + str(e))\n" +
+      "                continue\n" +
       "            print(\"    -> \" + mostrar(a))\n" +
-      "    eventos = [(e.split(\"=\")[0], valor(e.split(\"=\")[1]), {}) for e in argv] if argv else DEMO\n" +
+      "    try:\n" +
+      "        eventos = [leer(e) + ({},) for e in argv] if argv else DEMO\n" +
+      "    except ValueError as e:\n" +
+      "        print(\"    !! argumento inválido: \" + str(e))\n" +
+      "        return 1\n" +
       "    fallos = 0\n" +
       "    for i, (n, v, esperado) in enumerate(eventos, 1):\n" +
       "        print(\"[%d] %s := %s\" % (i, n, v))\n" +
