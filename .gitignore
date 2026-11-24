@@ -17,3 +17,5 @@ out/
 *.out
 # LibreOffice
 .~lock.*#
+# Verificacion
+verificacion/reportes/
