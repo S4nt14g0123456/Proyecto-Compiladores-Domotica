@@ -15,6 +15,54 @@ public class PruebasRazonador {
     return false;
   }
 
+  static Set<String> conjunto(String... xs) {
+    return new HashSet<String>(Arrays.asList(xs));
+  }
+
+  static int cuenta(List<Hallazgo> hs, String codigo) {
+    int n = 0;
+    for (Hallazgo h : hs) if (h.codigo.equals(codigo)) n++;
+    return n;
+  }
+
+  static int contarSeveridad(List<Hallazgo> hs, String codigo, int severidad) {
+    int n = 0;
+    for (Hallazgo h : hs) if (h.codigo.equals(codigo) && h.severidad == severidad) n++;
+    return n;
+  }
+
+  static String mensajeDe(List<Hallazgo> hs, String codigo) {
+    for (Hallazgo h : hs) if (h.codigo.equals(codigo)) return h.mensaje;
+    return "";
+  }
+
+  static boolean algunMensaje(List<Hallazgo> hs, String codigo, String texto) {
+    for (Hallazgo h : hs) if (h.codigo.equals(codigo) && h.mensaje.contains(texto)) return true;
+    return false;
+  }
+
+  static boolean contiene(List<String> xs, String texto) {
+    for (String x : xs) if (x.contains(texto)) return true;
+    return false;
+  }
+
+  static boolean hayEstable(Analizador a, Modelo h, String luz, String aire) {
+    for (Map<Modelo.Actuador, String> c : a.estables) {
+      if (luz.equals(c.get(h.actuador("luz"))) && aire.equals(c.get(h.actuador("aire")))) return true;
+    }
+    return false;
+  }
+
+  static boolean hayCiclo(Analizador a, String... reglas) {
+    Set<String> esperado = conjunto(reglas);
+    for (List<Modelo.Regla> comp : a.ciclosDependencia) {
+      Set<String> nombres = new HashSet<String>();
+      for (Modelo.Regla r : comp) nombres.add(r.nombre);
+      if (nombres.equals(esperado)) return true;
+    }
+    return false;
+  }
+
   static Modelo casaBase() {
     Modelo h = new Modelo("Casa", null);
     Modelo.Sensor t = new Modelo.Sensor("temperatura", false, "°C", 0, 50, "temperatura");
@@ -126,6 +174,85 @@ public class PruebasRazonador {
         java.nio.file.Files.write(java.nio.file.Paths.get(args[0], "informe.md"), inf.getBytes("UTF-8"));
       } catch (Exception e) { throw new RuntimeException(e); }
     }
+
+    // ------------------------------------------------------------------
+    // 9. Inferencias: se comprueba el CONTENIDO de lo deducido, no solo el código.
+    System.out.println("9. Inferencias");
+
+    System.out.println("9a. DOM-11 estados alcanzables (modelo válido)");
+    h = casaBase();
+    a = Analizador.ejecutar(h);
+    verificar(a.alcanzables.get(h.actuador("luz")).equals(conjunto("apagada", "encendida")), "luz alcanza {apagada, encendida} -> " + a.alcanzables.get(h.actuador("luz")));
+    verificar(a.alcanzables.get(h.actuador("aire")).equals(conjunto("apagado", "enfriando")), "aire alcanza {apagado, enfriando} -> " + a.alcanzables.get(h.actuador("aire")));
+    verificar(cuenta(a.hallazgos, "DOM-11") == 2, "un DOM-11 por actuador");
+    verificar(cuenta(a.hallazgos, "DOM-11") == contarSeveridad(a.hallazgos, "DOM-11", Hallazgo.INFO), "DOM-11 es información, no error");
+
+    System.out.println("9b. Configuraciones estables (punto fijo)");
+    verificar(hayEstable(a, h, "encendida", "enfriando") && hayEstable(a, h, "apagada", "apagado")
+        && hayEstable(a, h, "encendida", "apagado") && hayEstable(a, h, "apagada", "enfriando"), "las 4 combinaciones luz x aire son estables");
+    verificar(a.ciclosDependencia.isEmpty() && !tiene(a, "DOM-12"), "sin ciclos de dependencia en el modelo válido");
+    verificar(mensajeDe(a.hallazgos, "DOM-10").contains("terminación garantizada"), "DOM-10 concluye terminación garantizada");
+
+    System.out.println("9c. DOM-04 precedencia inferida (contenido)");
+    h = casaBase();
+    t = h.sensor("temperatura");
+    regla(h, "ahorroFuerte", 9, Modelo.Cond.num(t, ">=", 0, null), Modelo.Accion.poner(h.actuador("aire"), "apagado", null));
+    a = Analizador.ejecutar(h);
+    verificar(contiene(a.precedencias, "'ahorroFuerte' (p=9) prevalece sobre 'calor' (p=2) para 'aire'"), "ahorroFuerte prevalece sobre calor para aire");
+    verificar(!tiene(a, "DOM-03"), "prioridades distintas: no es conflicto (DOM-03)");
+    verificar(a.alcanzables.get(h.actuador("aire")).equals(conjunto("apagado")), "inferencia derivada: aire solo alcanza {apagado} -> " + a.alcanzables.get(h.actuador("aire")));
+
+    System.out.println("9d. DOM-12 ciclo de dependencias (Tarjan, contenido)");
+    h = casaBase();
+    aire = h.actuador("aire");
+    mov = h.sensor("movimiento");
+    regla(h, "ahorro", 5, Modelo.Cond.bin(Modelo.Cond.Y, Modelo.Cond.num(mov, "==", 0, null), Modelo.Cond.est(aire, "enfriando", null), null), Modelo.Accion.poner(aire, "apagado", null));
+    a = Analizador.ejecutar(h);
+    // 'ahorro' lee el estado de 'aire' y lo escribe: auto-lazo en el grafo de dependencias.
+    // 'calor' solo lee un sensor, así que no está en ningún ciclo (aunque participe en la oscilación DOM-06).
+    verificar(hayCiclo(a, "ahorro") && a.ciclosDependencia.size() == 1, "Tarjan: único ciclo = auto-lazo {ahorro} -> " + mensajeDe(a.hallazgos, "DOM-12"));
+    verificar(mensajeDe(a.hallazgos, "DOM-06").contains("ahorro") && mensajeDe(a.hallazgos, "DOM-06").contains("calor"), "DOM-06 sí nombra a ambas reglas de la oscilación");
+    verificar(mensajeDe(a.hallazgos, "DOM-12").contains("ver oscilaciones"), "DOM-12 remite a la oscilación detectada");
+    verificar(mensajeDe(a.hallazgos, "DOM-06").contains("temperatura=29"), "DOM-06 da un testigo concreto (temperatura=29)");
+
+    System.out.println("9e. DOM-20 oscilación durante un escenario");
+    List<Modelo.Evento> evOsc = new ArrayList<Modelo.Evento>();
+    evOsc.add(new Modelo.Evento(h.sensor("temperatura"), 29, null));
+    List<Hallazgo> resOsc = Analizador.analizarEscenario(h, evOsc, null);
+    verificar(cuenta(resOsc, "DOM-20") == 1 && mensajeDe(resOsc, "DOM-20").contains("Paso 1"), "la simulación detecta la oscilación en el paso 1");
+
+    System.out.println("9f. DOM-21 traza paso a paso");
+    h = casaBase();
+    ev = new ArrayList<Modelo.Evento>();
+    ev.add(new Modelo.Evento(h.sensor("movimiento"), 1, null));
+    ev.add(new Modelo.Evento(h.sensor("temperatura"), 31, null));
+    ev.get(1).esperados.add(new Modelo.Esperado(h.actuador("aire"), "enfriando", null));
+    res = Analizador.analizarEscenario(h, ev, null);
+    verificar(cuenta(res, "DOM-21") == 3, "3 pasos en la traza (inicial + 2 eventos) -> " + cuenta(res, "DOM-21"));
+    verificar(algunMensaje(res, "DOM-21", "luz: apagada -> encendida"), "paso con movimiento: luz apagada -> encendida");
+    verificar(algunMensaje(res, "DOM-21", "aire: apagado -> enfriando") && algunMensaje(res, "DOM-21", "1 expectativa(s) cumplida(s)"), "paso con 31 °C: aire enfría y cumple la expectativa");
+    verificar(cuenta(res, "DOM-22") == 0, "sin expectativas incumplidas");
+
+    System.out.println("9g. DOM-05 acciones contradictorias");
+    h = casaBase();
+    regla(h, "indecisa", 1, Modelo.Cond.num(h.sensor("movimiento"), "==", 1, null),
+        Modelo.Accion.poner(h.actuador("luz"), "encendida", null), Modelo.Accion.poner(h.actuador("luz"), "apagada", null));
+    a = Analizador.ejecutar(h);
+    verificar(tiene(a, "DOM-05") && mensajeDe(a.hallazgos, "DOM-05").contains("indecisa"), "detecta que 'indecisa' pone luz en dos estados");
+
+    System.out.println("9h. DOM-13 exploración acotada (límite de decidibilidad práctica)");
+    h = new Modelo("Grande", null);
+    for (int i = 0; i < 4; i++) {
+      Modelo.Sensor s = new Modelo.Sensor("s" + i, false, "°C", 0, 100, null);
+      Modelo.Actuador ac = new Modelo.Actuador("a" + i, "off", null);
+      ac.agregarEstado("off", null); ac.agregarEstado("on", null);
+      h.sensores.add(s); h.actuadores.add(ac);
+      regla(h, "on" + i, 1, Modelo.Cond.num(s, ">", 25, null), Modelo.Accion.poner(ac, "on", null));
+      regla(h, "off" + i, 1, Modelo.Cond.num(s, "<", 20, null), Modelo.Accion.poner(ac, "off", null));
+    }
+    a = Analizador.ejecutar(h);
+    verificar(a.acotado && tiene(a, "DOM-13") && !tiene(a, "DOM-10"), "4 sensores: avisa exploración parcial en vez de afirmar terminación");
+
     System.out.println(fallos == 0 ? "TODAS LAS PRUEBAS PASARON" : fallos + " FALLOS");
     System.exit(fallos == 0 ? 0 : 1);
   }
