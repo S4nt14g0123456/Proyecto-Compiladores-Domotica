@@ -237,10 +237,6 @@ public class Analizador {
         sigma.put(relevantes.get(k), puntos.get(k).get(cursor[k]));
       }
       res.add(sigma);
-      if (res.size() >= MAX_ENTRADAS) {
-        acotado = true;
-        break;
-      }
       int k = 0;
       while (k < cursor.length) {
         cursor[k]++;
@@ -251,6 +247,10 @@ public class Analizador {
         k++;
       }
       if (k == cursor.length) {
+        break;
+      }
+      if (res.size() >= MAX_ENTRADAS) {
+        acotado = true;
         break;
       }
     }
@@ -287,6 +287,10 @@ public class Analizador {
         }
         habilitadasAlguna.addAll(c.habilitadas);
         efectivasAlguna.addAll(c.efectivas);
+        if (c.agotado) {
+          acotado = true;
+          continue;
+        }
         if (c.oscila) {
           registrarOscilacion(c, sigma, alfa, ciclosVistos);
           continue;
@@ -403,7 +407,9 @@ public class Analizador {
     List<Simulador.PasoTraza> traza = Simulador.simular(h, eventos);
     for (Simulador.PasoTraza p : traza) {
       Object origen = (p.origen != null ? p.origen : origenEscenario);
-      if (p.corrida.oscila) {
+      if (p.corrida.agotado) {
+        res.add(new Hallazgo(Hallazgo.ADVERTENCIA, "DOM-13", "Paso " + p.numero + ": se agotaron los " + Simulador.MAX_MICROPASOS + " micro-pasos sin estabilizar ni repetir configuración; la simulación se detiene (resultado no concluyente).", origen));
+      } else if (p.corrida.oscila) {
         List<String> nombres = new ArrayList<String>();
         for (Modelo.Regla r : p.corrida.reglasDelCiclo()) {
           nombres.add(r.nombre);

@@ -63,6 +63,44 @@ public class PruebasRazonador {
     return false;
   }
 
+  /** n sensores independientes, cada uno con un actuador de 2 estados y dos reglas con histéresis. */
+  static Modelo hogarSensores(int n) {
+    Modelo h = new Modelo("Sensores" + n, null);
+    for (int i = 0; i < n; i++) {
+      Modelo.Sensor s = new Modelo.Sensor("s" + i, false, "°C", 0, 100, null);
+      Modelo.Actuador ac = new Modelo.Actuador("a" + i, "off", null);
+      ac.agregarEstado("off", null); ac.agregarEstado("on", null);
+      h.sensores.add(s); h.actuadores.add(ac);
+      regla(h, "on" + i, 1, Modelo.Cond.num(s, ">", 25, null), Modelo.Accion.poner(ac, "on", null));
+      regla(h, "off" + i, 1, Modelo.Cond.num(s, "<", 20, null), Modelo.Accion.poner(ac, "off", null));
+    }
+    return h;
+  }
+
+  /** Contador binario de n bits: cada micro-paso suma 1, así que recorre las 2^n configuraciones antes de repetir. */
+  static Modelo contador(int n) {
+    Modelo h = new Modelo("Contador" + n, null);
+    List<Modelo.Actuador> bits = new ArrayList<Modelo.Actuador>();
+    for (int i = 0; i < n; i++) {
+      Modelo.Actuador b = new Modelo.Actuador("b" + i, "0", null);
+      b.agregarEstado("0", null); b.agregarEstado("1", null);
+      h.actuadores.add(b); bits.add(b);
+    }
+    for (int i = 0; i < n; i++) {
+      Modelo.Cond acarreo = null; // todos los bits inferiores valen 1
+      for (int j = 0; j < i; j++) {
+        Modelo.Cond c = Modelo.Cond.est(bits.get(j), "1", null);
+        acarreo = (acarreo == null ? c : Modelo.Cond.bin(Modelo.Cond.Y, acarreo, c, null));
+      }
+      for (String desde : new String[]{"0", "1"}) {
+        Modelo.Cond c = Modelo.Cond.est(bits.get(i), desde, null);
+        if (acarreo != null) c = Modelo.Cond.bin(Modelo.Cond.Y, acarreo, c, null);
+        regla(h, "b" + i + "_" + desde, 1, c, Modelo.Accion.poner(bits.get(i), desde.equals("0") ? "1" : "0", null));
+      }
+    }
+    return h;
+  }
+
   static Modelo casaBase() {
     Modelo h = new Modelo("Casa", null);
     Modelo.Sensor t = new Modelo.Sensor("temperatura", false, "°C", 0, 50, "temperatura");
@@ -240,18 +278,31 @@ public class PruebasRazonador {
     a = Analizador.ejecutar(h);
     verificar(tiene(a, "DOM-05") && mensajeDe(a.hallazgos, "DOM-05").contains("indecisa"), "detecta que 'indecisa' pone luz en dos estados");
 
-    System.out.println("9h. DOM-13 exploración acotada (límite de decidibilidad práctica)");
-    h = new Modelo("Grande", null);
-    for (int i = 0; i < 4; i++) {
-      Modelo.Sensor s = new Modelo.Sensor("s" + i, false, "°C", 0, 100, null);
-      Modelo.Actuador ac = new Modelo.Actuador("a" + i, "off", null);
-      ac.agregarEstado("off", null); ac.agregarEstado("on", null);
-      h.sensores.add(s); h.actuadores.add(ac);
-      regla(h, "on" + i, 1, Modelo.Cond.num(s, ">", 25, null), Modelo.Accion.poner(ac, "on", null));
-      regla(h, "off" + i, 1, Modelo.Cond.num(s, "<", 20, null), Modelo.Accion.poner(ac, "off", null));
-    }
+    // Cada sensor tiene 8 puntos representativos {0, 19, 20, 21, 24, 25, 26, 100}: n sensores -> 8^n entradas.
+    System.out.println("9h. DOM-13 exploración acotada por entradas (5 sensores: 8^5 = 32768 > 4096)");
+    h = hogarSensores(5);
     a = Analizador.ejecutar(h);
-    verificar(a.acotado && tiene(a, "DOM-13") && !tiene(a, "DOM-10"), "4 sensores: avisa exploración parcial en vez de afirmar terminación");
+    verificar(a.acotado && tiene(a, "DOM-13") && !tiene(a, "DOM-10") && a.numEntradas == Analizador.MAX_ENTRADAS, "avisa exploración parcial en vez de afirmar terminación -> " + a.numEntradas + " entradas");
+
+    System.out.println("9i. Borde de MAX_ENTRADAS (4 sensores: 8^4 = 4096 exactas)");
+    h = hogarSensores(4);
+    a = Analizador.ejecutar(h);
+    verificar(!a.acotado && tiene(a, "DOM-10") && !tiene(a, "DOM-13"), "con exactamente MAX_ENTRADAS la exploración es completa (DOM-10, sin DOM-13)");
+    verificar(a.numEntradas == 4096 && a.estables.size() == 16, "4096 entradas y 16 configuraciones estables -> " + a.numEntradas + ", " + a.estables.size());
+
+    System.out.println("9j. Borde de MAX_MICROPASOS (contador binario)");
+    h = contador(8); // recorre 2^8 = 256 configuraciones y vuelve a la inicial: oscilación real
+    Simulador.Corrida cor = Simulador.estabilizar(h, h.entradaInicial(), h.estadoInicial());
+    verificar(cor.oscila && !cor.agotado && cor.trayectoria.size() == 257, "8 bits: ciclo de 256 configuraciones = oscilación real");
+    a = Analizador.ejecutar(h);
+    verificar(tiene(a, "DOM-06") && !tiene(a, "DOM-13"), "8 bits: el razonador reporta DOM-06");
+    h = contador(9); // necesitaría 512 micro-pasos: se agotan los 256 sin repetir configuración
+    cor = Simulador.estabilizar(h, h.entradaInicial(), h.estadoInicial());
+    verificar(cor.agotado && !cor.oscila && cor.trayectoria.size() == Simulador.MAX_MICROPASOS + 1, "9 bits: se agotan los micro-pasos sin repetir configuración");
+    a = Analizador.ejecutar(h);
+    verificar(a.acotado && tiene(a, "DOM-13") && !tiene(a, "DOM-06") && !tiene(a, "DOM-10"), "9 bits: exploración acotada (DOM-13), no oscilación (DOM-06)");
+    res = Analizador.analizarEscenario(h, new ArrayList<Modelo.Evento>(), null);
+    verificar(cuenta(res, "DOM-13") == 1 && cuenta(res, "DOM-20") == 0 && cuenta(res, "DOM-21") == 0, "9 bits en escenario: DOM-13 en vez de DOM-20");
 
     System.out.println(fallos == 0 ? "TODAS LAS PRUEBAS PASARON" : fallos + " FALLOS");
     System.exit(fallos == 0 ? 0 : 1);

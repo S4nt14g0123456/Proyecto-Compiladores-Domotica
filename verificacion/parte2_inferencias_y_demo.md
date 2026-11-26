@@ -1,17 +1,19 @@
 # Parte 2: Pruebas de inferencias y ensayo de la demo
 
 **Fecha:** 25-nov-2026 · **Entorno:** Windows 11, Java 21.0.9, Python 3.14 · **Sin MPS instalado** en esta máquina.
-Por eso: las pruebas Java se ejecutaron aquí. Las pruebas `jetbrains.mps.lang.test` (sección 3) **quedan por teclear y ejecutar en MPS**.
+Por eso: las correcciones y las pruebas Java se hicieron y ejecutaron sobre `runtime/src`. Las mismas correcciones en el modelo `domus.runtime` (sección 3) y las pruebas `jetbrains.mps.lang.test` (sección 4) **quedan por teclear y ejecutar en MPS**.
 
 ## 1. Resultados
 
 | # | Prueba | Resultado |
 |---|---|---|
-| 1 | `runtime\probar.ps1` antes del cambio | ✅ 21 de 21 verificaciones |
-| 2 | `runtime\probar.ps1` con la nueva sección **9. Inferencias** | ✅ **49 de 49** |
+| 1 | `runtime\probar.ps1` antes del cambio | ✅ 19 de 19 verificaciones |
+| 2 | `runtime\probar.ps1` con la nueva sección **9. Inferencias** y las pruebas de los dos errores de borde | ✅ **47 de 47** |
+| 2b | Las mismas pruebas con el `Analizador` anterior (sin las correcciones) | ❌ 3 fallos (9i y dos de 9j): las pruebas sí detectan los errores |
 | 3 | Controlador `casa.py` generado por `GeneradorPython`: demo, argumentos, `-h`, `-i`, entradas inválidas | ✅ sin *tracebacks*. Códigos de salida: 0, 1 y 3 según el caso |
-| 4 | Simulación en Java de `CasaInteligente` + `DiaTipico` y de las 3 ediciones de la demo (sección 4) | ✅ salidas esperadas confirmadas |
-| 5 | `domus.tests@tests` dentro de MPS | ⏳ pendiente (no hay MPS en esta máquina) |
+| 4 | Simulación en Java de `CasaInteligente` + `DiaTipico` y de las 3 ediciones de la demo (sección 5) | ✅ salidas esperadas confirmadas |
+| 5 | Correcciones tecleadas en el modelo `domus.runtime` de MPS (sección 3) | ⏳ pendiente (no hay MPS en esta máquina) |
+| 6 | `domus.tests@tests` dentro de MPS (sección 4) | ⏳ pendiente; coordinar con José |
 
 ## 2. Qué cubrían las pruebas y qué se agregó
 
@@ -26,14 +28,44 @@ Antes, las inferencias solo se comprobaban por **presencia del código** (`tiene
 | 9e | DOM-20 | La oscilación aparece en el paso 1 de un escenario |
 | 9f | DOM-21 traza | 3 pasos. `luz: apagada -> encendida`, `aire: apagado -> enfriando`, "1 expectativa(s) cumplida(s)". Sin DOM-22 |
 | 9g | DOM-05 | La regla `indecisa`, que pone `luz` en dos estados, se detecta |
-| 9h | DOM-13 | Con 4 sensores la exploración se acota: avisa de resultados parciales y no afirma terminación (no hay DOM-10) |
+| 9h | DOM-13 por entradas | Con 5 sensores (8⁵ = 32768 > 4096) la exploración se acota: avisa de resultados parciales y no afirma terminación (no hay DOM-10) |
+| 9i | Borde de `MAX_ENTRADAS` | Con 4 sensores (8⁴ = 4096 **exactas**) la exploración es completa: DOM-10, sin DOM-13, con 16 configuraciones estables |
+| 9j | Borde de `MAX_MICROPASOS` | Contador binario de 8 bits: ciclo real de 256 configuraciones → DOM-06. De 9 bits: se agotan los 256 micro-pasos sin repetir → DOM-13 (no DOM-06), y en escenario DOM-13 en vez de DOM-20 |
+
+### Errores de borde corregidos (`runtime/src`)
+
+**Error 1: `Analizador.entradasRepresentativas`.** Marcaba `acotado = true` cuando había **exactamente** `MAX_ENTRADAS` combinaciones, aunque ya estuvieran todas generadas. Corrección: primero se avanza el cursor y se sale si ya no hay más combinaciones (`if (k == cursor.length) break;`). Solo después se comprueba `if (res.size() >= MAX_ENTRADAS) { acotado = true; break; }`. Efecto visible: en el experimento de escalabilidad, la fila n = 4 pasa de *acotado: sí* a *acotado: no*.
+
+**Error 2: `Simulador.estabilizar`.** Si se agotaban los `MAX_MICROPASOS` sin repetir configuración, la corrida se marcaba como `oscila = true` y se reportaba DOM-06. Pero **no se ha demostrado** que oscile, solo que no se alcanzó a decidir. Corrección:
+- `Simulador.Corrida` tiene un campo nuevo `agotado`. Al salir del bucle por límite se pone `agotado = true`, y no `oscila`.
+- `Simulador.simular` detiene el escenario también si `agotado`.
+- `Analizador.explorar`: si `c.agotado` → `acotado = true; continue;`. Así termina en DOM-13 y no se toma como configuración estable.
+- `Analizador.analizarEscenario`: si `agotado` → advertencia DOM-13 *"se agotaron los 256 micro-pasos…"* en vez de DOM-20.
 
 ### Dos observaciones para el análisis crítico del video (minuto 12 a 15)
 
 1. **DOM-12 no es lo mismo que DOM-06.** En la casa oscilante, Tarjan solo reporta `[ahorro]`, que es un auto-lazo porque lee y escribe `aire`. Pero la oscilación la producen `ahorro` **y** `calor`. La regla `calor` no está en el ciclo porque su condición solo lee un sensor. El ciclo de dependencias es una **condición necesaria** para oscilar, no la explicación completa. La simulación exhaustiva (DOM-06) es la que encuentra a todas las reglas implicadas.
-2. **El límite de exploración se alcanza pronto.** `MAX_ENTRADAS = 4096 = 8⁴`: con solo 4 sensores de 2 umbrales ya se acota (DOM-13). El experimento de escalabilidad lo muestra en la fila n = 4. Esto ilustra el crecimiento exponencial del espacio de estados y la decisión de diseño de **avisar** en vez de dar un resultado falso.
+2. **El límite de exploración se alcanza pronto.** Cada sensor con 2 umbrales aporta 8 puntos representativos, así que n sensores dan 8ⁿ entradas. `MAX_ENTRADAS = 4096 = 8⁴`: con 4 sensores la exploración todavía es **completa** (justo en el límite, error 1 corregido), y con 5 ya se acota (DOM-13). El experimento de escalabilidad lo muestra entre las filas n = 4 y n = 5. Esto ilustra el crecimiento exponencial del espacio de estados y la decisión de diseño de **avisar** en vez de dar un resultado falso.
+3. **"No se pudo decidir" no es lo mismo que "oscila".** Con el error 2 corregido, el simulador distingue tres resultados: punto fijo, oscilación demostrada (se repitió una configuración) y no concluyente (se agotaron los micro-pasos). El contador binario lo ilustra: con 8 bits hay un ciclo de 256 configuraciones que sí se detecta, y con 9 bits el ciclo mide 512 y supera el límite. Es un ejemplo de que la exploración es decidible en teoría (el espacio es finito), pero en la práctica se acota.
 
-## 3. Pruebas para teclear en MPS (`PruebasDomus`, modelo `domus.tests@tests`)
+## 3. Correcciones para teclear en MPS (modelo `domus.runtime`)
+
+El TextGen y el razonador del IDE usan el modelo `domus.runtime`, no `runtime/src`. Las mismas ediciones hay que **teclearlas a mano** en el editor de MPS (Ctrl+F para ubicarse). Después: clic derecho en `domus.runtime` → *Rebuild Solution*.
+
+| # | Clase / método | Edición |
+|---|---|---|
+| M1 | `Analizador.entradasRepresentativas` | Mover el bloque `if (res.size() >= MAX_ENTRADAS) { acotado = true; break; }` de justo después de `res.add(sigma);` a justo después de `if (k == cursor.length) { break; }`, al final del `while (true)` |
+| M2 | `Simulador.Corrida` | Agregar el campo `public boolean agotado;` debajo de `public boolean oscila;` |
+| M3 | `Simulador.estabilizar` | Al final, tras el `for`: reemplazar `c.oscila = true;` y `c.inicioCiclo = 0;` por `c.agotado = true;` (se mantiene `c.estadoFinal = alfa; return c;`) |
+| M4 | `Simulador.simular` | `if (p.corrida.oscila)` → `if (p.corrida.oscila \|\| p.corrida.agotado)` |
+| M5 | `Analizador.explorar` | Justo antes de `if (c.oscila) {` insertar `if (c.agotado) { acotado = true; continue; }` |
+| M6 | `Analizador.analizarEscenario` | Antes de `if (p.corrida.oscila) {` insertar `if (p.corrida.agotado) { res.add(new Hallazgo(Hallazgo.ADVERTENCIA, "DOM-13", "Paso " + p.numero + ": se agotaron los " + Simulador.MAX_MICROPASOS + " micro-pasos sin estabilizar ni repetir configuración; la simulación se detiene (resultado no concluyente).", origen)); } else` y dejar el `if (p.corrida.oscila)` como su rama `else if` |
+
+Comprobación: `git diff runtime/src` muestra exactamente estas 6 ediciones. Tras el *Rebuild*, el Java que genera MPS (`languages/domus.runtime/source_gen/domus/razonador/`) debe coincidir con `runtime/src`.
+
+## 4. Pruebas para teclear en MPS (`PruebasDomus`, modelo `domus.tests@tests`)
+
+> Coordinar con José (Parte 3, en el IDE) antes de teclearlas, para no editar el mismo modelo a la vez.
 
 Se agregan como métodos de prueba, igual que los existentes (`test_oscilacion_detectada`, etc.). Los nodos anotados `casa`, `casaOscilante` y `escenario` **ya existen**. Los mensajes esperados se confirmaron con el razonador sobre modelos equivalentes.
 
@@ -98,7 +130,7 @@ Mensajes de referencia (salida del razonador):
 
 Después: clic derecho en `domus.tests@tests` → *Run tests* (o `.\verificacion\mps-make.ps1 -Tests`). Deben pasar los 4 métodos existentes más estos 5.
 
-## 4. Guion de la demo en vivo (minuto 7 a 12)
+## 5. Guion de la demo en vivo (minuto 7 a 12)
 
 Todo sobre el modelo `domus.sandbox` → `CasaInteligente`. Salidas confirmadas con el razonador.
 

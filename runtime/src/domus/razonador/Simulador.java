@@ -25,6 +25,8 @@ public class Simulador {
   public static class Corrida {
     public Map<Modelo.Actuador, String> estadoFinal;
     public boolean oscila;
+    /** Se agotaron los MAX_MICROPASOS sin punto fijo ni configuración repetida: no se sabe si oscila. */
+    public boolean agotado;
     /** Secuencia de configuraciones visitadas (la primera es la de partida). */
     public List<Map<Modelo.Actuador, String>> trayectoria = new ArrayList<Map<Modelo.Actuador, String>>();
     /** Reglas que produjeron un cambio en cada micro-paso. */
@@ -125,8 +127,7 @@ public class Simulador {
       }
       alfa = nuevo;
     }
-    c.oscila = true;
-    c.inicioCiclo = 0;
+    c.agotado = true;
     c.estadoFinal = alfa;
     return c;
   }
@@ -203,7 +204,7 @@ public class Simulador {
       p.corrida = estabilizar(h, sigma, alfa);
       traza.add(p);
       alfa = p.corrida.estadoFinal;
-      if (p.corrida.oscila) {
+      if (p.corrida.oscila || p.corrida.agotado) {
         break;
       }
     }
