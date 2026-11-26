@@ -40,7 +40,7 @@ Antes, las inferencias solo se comprobaban por **presencia del código** (`tiene
 - `Simulador.Corrida` tiene un campo nuevo `agotado`. Al salir del bucle por límite se pone `agotado = true`, y no `oscila`.
 - `Simulador.simular` detiene el escenario también si `agotado`.
 - `Analizador.explorar`: si `c.agotado` → `acotado = true; continue;`. Así termina en DOM-13 y no se toma como configuración estable.
-- `Analizador.analizarEscenario`: si `agotado` → advertencia DOM-13 *"se agotaron los 256 micro-pasos…"* en vez de DOM-20.
+- `Analizador.analizarEscenario`: si `agotado` → advertencia DOM-13 *"se agotaron los 256 micro-pasos…"* y `continue`, en vez de DOM-20.
 
 ### Dos observaciones para el análisis crítico del video (minuto 12 a 15)
 
@@ -50,18 +50,96 @@ Antes, las inferencias solo se comprobaban por **presencia del código** (`tiene
 
 ## 3. Correcciones para teclear en MPS (modelo `domus.runtime`)
 
-El TextGen y el razonador del IDE usan el modelo `domus.runtime`, no `runtime/src`. Las mismas ediciones hay que **teclearlas a mano** en el editor de MPS (Ctrl+F para ubicarse). Después: clic derecho en `domus.runtime` → *Rebuild Solution*.
+El TextGen y el razonador del IDE usan el modelo `domus.runtime`, no `runtime/src`. Las mismas ediciones hay que **teclearlas a mano** en el editor de MPS. Al terminar, el Java de `languages/domus.runtime/source_gen/domus/razonador/` debe coincidir con `runtime/src`.
 
-| # | Clase / método | Edición |
-|---|---|---|
-| M1 | `Analizador.entradasRepresentativas` | Mover el bloque `if (res.size() >= MAX_ENTRADAS) { acotado = true; break; }` de justo después de `res.add(sigma);` a justo después de `if (k == cursor.length) { break; }`, al final del `while (true)` |
-| M2 | `Simulador.Corrida` | Agregar el campo `public boolean agotado;` debajo de `public boolean oscila;` |
-| M3 | `Simulador.estabilizar` | Al final, tras el `for`: reemplazar `c.oscila = true;` y `c.inicioCiclo = 0;` por `c.agotado = true;` (se mantiene `c.estadoFinal = alfa; return c;`) |
-| M4 | `Simulador.simular` | `if (p.corrida.oscila)` → `if (p.corrida.oscila \|\| p.corrida.agotado)` |
-| M5 | `Analizador.explorar` | Justo antes de `if (c.oscila) {` insertar `if (c.agotado) { acotado = true; continue; }` |
-| M6 | `Analizador.analizarEscenario` | Antes de `if (p.corrida.oscila) {` insertar `if (p.corrida.agotado) { res.add(new Hallazgo(Hallazgo.ADVERTENCIA, "DOM-13", "Paso " + p.numero + ": se agotaron los " + Simulador.MAX_MICROPASOS + " micro-pasos sin estabilizar ni repetir configuración; la simulación se detiene (resultado no concluyente).", origen)); } else` y dejar el `if (p.corrida.oscila)` como su rama `else if` |
+### Antes de empezar
+1. Instalar **MPS 2026.2 con el instalador `.exe` de Windows**, que trae su propio Java.
+2. Abrir el proyecto **fuera de OneDrive**, por ejemplo `C:\Proyectos\ProyectoCompiladores\Proyecto-Compiladores-Domotica`, en la rama `parte2-inferencias-demo`.
+3. La primera vez: clic derecho en `domus.runtime` → *Rebuild Solution*, y luego *Build → Rebuild Project*. Si aparece *Check Before Generation*, pulsar *Ignore Errors*.
 
-Comprobación: `git diff runtime/src` muestra exactamente estas 6 ediciones. Tras el *Rebuild*, el Java que genera MPS (`languages/domus.runtime/source_gen/domus/razonador/`) debe coincidir con `runtime/src`.
+### Teclas útiles del editor proyectivo
+- **Ctrl+N**: *Go to Root*. Escribir `Analizador` o `Simulador` para abrir la clase.
+- **Ctrl+F12**: estructura del archivo. Escribir el nombre del método para saltar a él.
+- **Ctrl+W**: amplía la selección al nodo padre. Se pulsa varias veces hasta que quede resaltada **toda** la sentencia, incluido el `;` o las llaves.
+- **Ctrl+Shift+↑ / ↓**: con una sentencia seleccionada, la sube o la baja una posición.
+- **Enter** al final de una sentencia: crea una sentencia vacía debajo.
+- **Ctrl+Espacio**: completar. Si algo sale en rojo, borrarlo y volver a escribirlo con Ctrl+Espacio.
+- **Delete / Backspace** con una sentencia seleccionada: la borra. **Ctrl+Z**: deshacer.
+- Guardar con **Ctrl+S** después de cada edición.
+
+### M1. `Analizador.entradasRepresentativas`: mover la comprobación del límite
+Dentro del `while (true)`, el orden actual es:
+```
+res.add(sigma);
+if (res.size() >= MAX_ENTRADAS) { acotado = true; break; }   ← mover
+int k = 0;
+while (k < cursor.length) { ... }
+if (k == cursor.length) { break; }
+```
+1. Clic sobre la palabra `if` de `if (res.size() >= MAX_ENTRADAS)`.
+2. Ctrl+W hasta que quede seleccionado todo el `if` con sus llaves.
+3. **Ctrl+Shift+↓ tres veces**: pasa debajo de `int k = 0;`, del `while` y del `if (k == cursor.length)`.
+4. Debe quedar como **última** sentencia del `while (true)`, justo antes de su `}`.
+
+### M2. `Simulador.Corrida`: campo nuevo
+1. Ctrl+N → `Simulador`. Buscar la clase interna `Corrida` y el campo `public boolean oscila;`.
+2. Cursor al final de esa línea → **Enter**.
+3. Escribir `boolean`, luego un espacio y `agotado`. Si MPS lo crea como `private`, clic sobre `private`, Ctrl+Espacio → `public`.
+4. Resultado: `public boolean agotado;` justo debajo de `public boolean oscila;`.
+
+### M3. `Simulador.estabilizar`: salir por límite como "agotado"
+Al final del método, después del `for`, hay:
+```
+c.oscila = true;
+c.inicioCiclo = 0;
+c.estadoFinal = alfa;
+return c;
+```
+1. Clic sobre la palabra `oscila` de `c.oscila = true;`. Borrarla y escribir `agotado` con Ctrl+Espacio, para elegir el campo nuevo.
+2. Clic en `c.inicioCiclo = 0;` → Ctrl+W hasta seleccionar la sentencia completa → **Delete**.
+3. Resultado: `c.agotado = true;`, `c.estadoFinal = alfa;`, `return c;`.
+
+**Cuidado:** solo se cambia este último bloque. El `c.oscila = true;` que está **dentro** del `if (visto >= 0)` se queda igual.
+
+### M4. `Simulador.simular`: detener el escenario
+1. Ctrl+F12 → `simular`. Buscar `if (p.corrida.oscila) {` casi al final.
+2. Cursor justo después de `oscila`, dentro del paréntesis. Escribir ` ||`: MPS crea `p.corrida.oscila || ▯`.
+3. En el hueco escribir `p.corrida.agotado`, usando Ctrl+Espacio en cada parte.
+4. Resultado: `if (p.corrida.oscila || p.corrida.agotado) {`.
+
+### M5. `Analizador.explorar`: tomarlo como exploración acotada
+1. Ctrl+N → `Analizador`, Ctrl+F12 → `explorar`.
+2. Buscar `efectivasAlguna.addAll(c.efectivas);`, cursor al final de esa línea → **Enter**.
+3. Escribir `if` y Ctrl+Espacio → *if statement*. En la condición escribir `c.agotado`.
+4. Dentro de las llaves: `acotado = true;` → Enter → `continue;`.
+5. Resultado, justo antes de `if (c.oscila) {`:
+```
+if (c.agotado) {
+  acotado = true;
+  continue;
+}
+```
+
+### M6. `Analizador.analizarEscenario`: DOM-13 en el escenario
+1. Ctrl+F12 → `analizarEscenario`. Dentro del `for`, buscar `Object origen = (p.origen != null ? p.origen : origenEscenario);`.
+2. Cursor al final de esa línea → **Enter** → `if` + Ctrl+Espacio. Condición: `p.corrida.agotado`.
+3. Dentro de las llaves, primera sentencia (se puede copiar de la línea `res.add(new Hallazgo(Hallazgo.ERROR, "DOM-20", …` que está justo debajo y adaptarla):
+```
+res.add(new Hallazgo(Hallazgo.ADVERTENCIA, "DOM-13", "Paso " + p.numero + ": se agotaron los " + Simulador.MAX_MICROPASOS + " micro-pasos sin estabilizar ni repetir configuración; la simulación se detiene (resultado no concluyente).", origen));
+```
+   El texto entre comillas es un literal: se teclea tal cual, con los espacios, y cada `+` une las partes.
+4. Enter → `continue;`.
+5. El `if (p.corrida.oscila) {` que sigue debajo **no se toca**.
+
+### Verificar
+1. **Ctrl+S**, y luego clic derecho en `domus.runtime` → *Rebuild Solution*. Después, *Rebuild* de `domus.sandbox`.
+2. Desde la raíz del repo, en PowerShell, comparar el Java generado con `runtime/src`:
+   ```powershell
+   foreach ($f in 'Analizador','Simulador') { git diff --no-index --ignore-all-space --stat "runtime/src/domus/razonador/$f.java" "languages/domus.runtime/source_gen/domus/razonador/$f.java" }
+   ```
+   Si no imprime nada, coinciden. Si muestra diferencias, `git diff --no-index --ignore-all-space` (sin `--stat`) indica dónde.
+3. `.\runtime\probar.ps1 -Repo .` → **47 de 47**. `.\verificacion\mps-make.ps1` → `BUILD SUCCESSFUL`.
+4. Guardar en git **solo** el modelo: `languages/domus.runtime/models/domus.runtime.mps`. `source_gen` está ignorado.
 
 ## 4. Pruebas para teclear en MPS (`PruebasDomus`, modelo `domus.tests@tests`)
 

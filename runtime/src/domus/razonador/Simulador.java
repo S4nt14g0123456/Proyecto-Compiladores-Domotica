@@ -25,7 +25,6 @@ public class Simulador {
   public static class Corrida {
     public Map<Modelo.Actuador, String> estadoFinal;
     public boolean oscila;
-    /** Se agotaron los MAX_MICROPASOS sin punto fijo ni configuración repetida: no se sabe si oscila. */
     public boolean agotado;
     /** Secuencia de configuraciones visitadas (la primera es la de partida). */
     public List<Map<Modelo.Actuador, String>> trayectoria = new ArrayList<Map<Modelo.Actuador, String>>();

@@ -409,7 +409,9 @@ public class Analizador {
       Object origen = (p.origen != null ? p.origen : origenEscenario);
       if (p.corrida.agotado) {
         res.add(new Hallazgo(Hallazgo.ADVERTENCIA, "DOM-13", "Paso " + p.numero + ": se agotaron los " + Simulador.MAX_MICROPASOS + " micro-pasos sin estabilizar ni repetir configuración; la simulación se detiene (resultado no concluyente).", origen));
-      } else if (p.corrida.oscila) {
+        continue;
+      }
+      if (p.corrida.oscila) {
         List<String> nombres = new ArrayList<String>();
         for (Modelo.Regla r : p.corrida.reglasDelCiclo()) {
           nombres.add(r.nombre);
