@@ -1,0 +1,188 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amssymb}
+
+\usepackage[hidelinks]{hyperref}
+% márgenes (~1.9 cm) sin geometry
+\setlength{\textwidth}{17.2cm}\setlength{\textheight}{25.4cm}
+\setlength{\oddsidemargin}{-0.44cm}\setlength{\evensidemargin}{-0.44cm}
+\setlength{\topmargin}{-1.6cm}\setlength{\headheight}{0pt}\setlength{\headsep}{0pt}
+\setlength{\parskip}{2pt}\setlength{\parindent}{0pt}
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{\z@}{-8pt}{3pt}{\normalfont\large\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{-5pt}{2pt}{\normalfont\normalsize\bfseries}}
+\renewcommand\@listI{\leftmargin\leftmargini\topsep 1pt\parsep 0pt\itemsep 1pt}
+\let\@listi\@listI
+\makeatother
+\newcommand{\kw}[1]{\textbf{\texttt{#1}}}
+\newcommand{\nt}[1]{\ensuremath{\langle\textit{#1}\rangle}}
+\newcommand{\sem}[1]{[\![#1]\!]}
+\newcommand{\txt}[1]{\mbox{#1}}
+\renewcommand{\figurename}{Figura}\renewcommand{\tablename}{Tabla}
+
+
+\title{\vspace{-1.2cm}\textbf{Domus}: un DSL proyeccional con razonador para la verificación\\de automatizaciones domóticas en JetBrains MPS\\[2pt]\large Hito 1 — Propuesta}
+\author{Santiago Arciniegas \quad Andrés Giral \quad José Castellanos \quad Felipe Niño\\[4pt]
+\normalsize Compiladores — Profesor: Helio Ramírez}
+\date{Noviembre de 2026}
+
+\begin{document}
+\maketitle
+\vspace{-0.6cm}
+
+\section{Problema}
+Los hogares inteligentes se programan con reglas del tipo \emph{``si la temperatura supera 28\,°C, encender el aire''}.
+Las plataformas actuales (Home Assistant, IFTTT, openHAB) aceptan cualquier conjunto de reglas y sólo revelan sus
+fallos en ejecución: dos reglas que mandan el mismo actuador a estados distintos (\emph{conflicto}), condiciones
+imposibles (\emph{contradicción}), comparaciones entre magnitudes incompatibles (ppm contra °C), valores fuera del rango
+físico del sensor y, sobre todo, \emph{oscilaciones}: reglas que se disparan mutuamente sin alcanzar nunca un estado
+estable (el aire se enciende y se apaga indefinidamente). Estos errores son costosos (consumo, desgaste, falsas alarmas)
+y difíciles de detectar a mano porque dependen de la combinación de entradas y de la dinámica del sistema.
+
+\textbf{Domus} es un lenguaje de dominio específico construido en JetBrains MPS en el que un hogar se describe con
+habitaciones, sensores (numéricos con unidad y rango, o binarios), actuadores (autómatas finitos de estados) y reglas
+con prioridad. Un \textbf{razonador} integrado en el editor verifica el modelo mientras se escribe y un generador
+produce un controlador ejecutable en Python y un informe de verificación.
+
+\textbf{¿Por qué un DSL y no un lenguaje de propósito general?} (i)~\emph{Vocabulario del dominio}: quien configura
+la casa piensa en habitaciones, sensores, estados y prioridades, no en clases ni hilos; la proyección (texto y tablas)
+le permite escribir reglas sin conocer Python. (ii)~\emph{Decidibilidad}: en Java o Python ``¿este programa oscila?''
+es el problema de la parada (indecidible, teorema de Rice). Restringir el lenguaje a estados finitos y comparaciones
+sensor--constante hace que esas preguntas sean \emph{decidibles}, y por eso el razonador puede responderlas.
+(iii)~\emph{Errores en su contexto}: el AST conserva la intención (unidades, rangos, prioridades), de modo que los
+errores se señalan sobre la regla culpable, con un contraejemplo concreto, y no en tiempo de ejecución.
+
+\section{Pregunta de investigación}
+\emph{¿En qué medida un DSL proyeccional cuyo modelo semántico es un sistema de transición finito permite detectar
+estáticamente (antes del despliegue) conflictos, contradicciones, errores de unidades y no-terminación en reglas
+domóticas, con tiempos de respuesta compatibles con la edición interactiva?}
+
+Hipótesis: como los actuadores tienen estados finitos y cada sensor numérico puede abstraerse en un número finito de
+\emph{regiones} determinadas por las constantes que aparecen en las reglas, el espacio de estados relevante es finito
+y puede explorarse exhaustivamente; la verificación es entonces \emph{correcta y completa} respecto a la semántica
+del lenguaje, y para modelos realistas (decenas de reglas) se resuelve en milisegundos.
+
+\section{Gramática formal del AST}
+El AST se define con 27 conceptos MPS (6 abstractos, 3 interfaces, 2 enumeraciones). En notación BNF abstracta
+(\kw{negrita} = alias/palabra clave; \texttt{ID}, \texttt{INT}, \texttt{STR}, \texttt{BOOL} terminales; $\uparrow$ = referencia):
+
+\vspace{-2pt}
+\begin{small}
+\[\begin{array}{@{}r@{\;}c@{\;}l@{}}
+\nt{Hogar} &::=& \kw{hogar}\ \texttt{ID}\ \{\ \nt{Habitacion}^{*}\ \nt{Regla}^{*}\ \} \\
+\nt{Habitacion} &::=& \kw{habitacion}\ \texttt{ID}\ \nt{Dispositivo}^{*} \qquad\quad
+\nt{Dispositivo} ::= \nt{Sensor} \mid \nt{Actuador} \quad\txt{(abstracto, }\textsf{IElementoHogar}\txt{)}\\
+\nt{Sensor} &::=& \kw{sensor numerico}\ \texttt{ID} : \nt{Unidad}\ \kw{rango}\,[\texttt{INT}..\texttt{INT}] \;\mid\; \kw{sensor binario}\ \texttt{ID}\\
+\nt{Actuador} &::=& \kw{actuador}\ \texttt{ID}\ \kw{estados}\,\{\nt{Estado}^{+}\}\ \kw{inicial}\ \uparrow\!\nt{Estado}
+  \qquad \nt{Estado} ::= \texttt{ID}\\
+\nt{Regla} &::=& \kw{regla}\ \texttt{ID}\ \kw{prioridad}\ \texttt{INT}\ \kw{si}\ \nt{Condicion}\ \kw{entonces}\ \nt{Accion}^{+}\\
+\nt{Condicion} &::=& \kw{comparar}\ \uparrow\!\textit{SensorNumerico}\ \nt{Comparador}\ \nt{Cantidad}
+  \;\mid\; \kw{detecta}\ \uparrow\!\textit{SensorBinario}\ \texttt{BOOL}\\
+  &&\;\mid\; \uparrow\!\textit{Actuador}\ \kw{esta}\ \uparrow\!\nt{Estado}\qquad\txt{(las tres anteriores: \textsf{ICondicionAtomica})}\\
+  &&\;\mid\; (\nt{Condicion}\ \kw{y}\ \nt{Condicion}) \mid (\nt{Condicion}\ \kw{o}\ \nt{Condicion}) \mid \kw{no}\,(\nt{Condicion})\\
+\nt{Accion} &::=& \kw{poner}\ \uparrow\!\textit{Actuador}\ \kw{en}\ \uparrow\!\nt{Estado} \;\mid\; \kw{notificar}\ \texttt{STR}
+  \qquad \nt{Cantidad} ::= \texttt{INT}\ \nt{Unidad}\\
+\nt{Unidad} &::=& \txt{°C} \mid \% \mid \txt{lx} \mid \txt{ppm} \mid \txt{W}
+  \qquad \nt{Comparador} ::= {<} \mid {\le} \mid {>} \mid {\ge} \mid {=} \mid {\ne}
+\\
+\nt{Tipo} &::=& \kw{magnitud}\langle\nt{Unidad}\rangle \qquad\txt{(tipo inferido; no se escribe)}\\
+\nt{Escenario} &::=& \kw{escenario}\ \texttt{ID}\ \kw{sobre}\ \uparrow\!\nt{Hogar}\ \{\ \nt{Evento}^{*}\ \}\\
+\nt{Evento} &::=& (\kw{medir}\ \uparrow\!s := \nt{Cantidad} \mid \kw{senal}\ \uparrow\!s := \texttt{BOOL})\ \nt{Esperado}^{*}\\
+\nt{Esperado} &::=& \kw{espera}\ \uparrow\!\textit{Actuador} = \uparrow\!\nt{Estado}
+  \qquad\txt{(}\textsf{IEstadoDeActuador}\txt{, compartida con \kw{esta} y \kw{poner})}
+\end{array}\]
+\end{small}
+\vspace{-4pt}
+\textbf{Herencia:} \textit{SensorNumerico}, \textit{SensorBinario} $\sqsubseteq$ \textit{Sensor} $\sqsubseteq$
+\textit{Dispositivo}; \textit{CondicionY}, \textit{CondicionO} $\sqsubseteq$ \textit{CondicionCompuesta} $\sqsubseteq$
+\textit{Condicion}. \textbf{Composición} (hijos) frente a \textbf{referencia} ($\uparrow$): las reglas \emph{referencian}
+dispositivos declarados. \textbf{Scoping:} $\uparrow\!\textit{Estado}$ sólo admite los estados del actuador elegido en
+el mismo nodo; los sensores se buscan en el hogar del contexto (o en el hogar referido por el escenario).
+\textbf{Proyección no textual:} el escenario se edita como una \emph{tabla de casos de prueba} (fila = evento,
+columnas = estados esperados).
+
+\section{Reglas del razonador}
+\subsection*{4.1 Semántica (modelo de transición)}
+Sea $S$ el conjunto de sensores con dominio $D_s=[\min_s,\max_s]\subset\mathbb{Z}$ ($\{0,1\}$ si es binario) y $A$ el de
+actuadores con estados $Q_a$. Una \emph{entrada} es $\sigma\in\prod_s D_s$ y una \emph{configuración}
+$\alpha\in\prod_a Q_a$. La semántica denotacional de una condición $[\![c]\!](\sigma,\alpha)\in\{0,1\}$ es
+la habitual: $[\![s\bowtie v]\!]=[\sigma(s)\bowtie v]$, $[\![a\ \kw{esta}\ q]\!]=[\alpha(a)=q]$,
+$[\![c_1\,\kw{y}\,c_2]\!]=[\![c_1]\!]\wedge[\![c_2]\!]$, etc.
+Reglas habilitadas: $H(\sigma,\alpha)=\{r \mid [\![c_r]\!](\sigma,\alpha)=1\}$. Para cada actuador gana la regla
+habilitada de mayor prioridad (empate: la primera declarada):
+\[
+\alpha \stackrel{\sigma}{\longrightarrow} \alpha' ,\qquad
+\alpha'(a)=\left\{\begin{array}{ll} q & \txt{si } r^\ast=\arg\max_{r\in H,\ (a,q)\in\mathit{acc}(r)} \mathit{prio}(r)\ \txt{existe}\\
+\alpha(a) & \txt{en otro caso}\end{array}\right.
+\]
+Semántica operacional de paso pequeño: se itera $\alpha_0\to\alpha_1\to\cdots$ hasta un \textbf{punto fijo}
+$\alpha_k=\alpha_{k+1}$ (configuración estable). Como $\prod_a Q_a$ es finito, la sucesión es \emph{eventualmente
+periódica}: o alcanza un punto fijo o repite una configuración $\alpha_i=\alpha_j$ ($i<j$), en cuyo caso hay
+\textbf{oscilación} (no-terminación detectada de forma decidible, a diferencia del problema de la parada general).
+
+\subsection*{4.2 Reglas de verificación (lógica)}
+Cada condición se normaliza a \textbf{FND} $c\equiv\bigvee_i\bigwedge_j \ell_{ij}$, donde cada literal numérico es un
+intervalo entero ($s>28 \Rightarrow s\in[29,\max_s]$, $\neg(s>28)\Rightarrow s\in[\min_s,28]$, $\ne$ produce dos
+intervalos) y cada conjunción se representa como un producto de intervalos por sensor y de conjuntos permitidos por actuador.
+\begin{itemize}
+\item \textbf{DOM-01 Contradicción:} $\mathrm{SAT}(c_r)$ falla $\iff$ toda conjunción de la FND tiene algún intervalo vacío
+  ($\max(l_1,l_2)>\min(u_1,u_2)$) o conjunto de estados vacío. Si es satisfacible, se construye un \emph{testigo} $(\sigma,\alpha)$.
+\item \textbf{DOM-02 Tautología:} $c_r$ es válida $\iff \neg\mathrm{SAT}(\neg c_r)$.
+\item \textbf{DOM-03 Conflicto:} $\mathit{prio}(r_1)=\mathit{prio}(r_2)$, $(a,q_1)\in\mathit{acc}(r_1)$, $(a,q_2)\in\mathit{acc}(r_2)$,
+  $q_1\ne q_2$ y $\mathrm{SAT}(c_{r_1}\wedge c_{r_2})$; se informa el testigo concreto.
+  \textbf{DOM-04 Precedencia inferida:} igual pero con prioridades distintas $\Rightarrow$ ``$r_1$ domina a $r_2$''.
+\item \textbf{DOM-05:} una regla que pone el mismo actuador en dos estados.
+  \textbf{Dominio:} $v\notin D_s$ en comparaciones o eventos $\Rightarrow$ error; $\min_s>\max_s \Rightarrow$ rango vacío.
+\item \textbf{Abstracción por regiones:} para cada sensor, los puntos $R_s=\{\min_s,\max_s\}\cup\{v-1,v,v+1\}$ (con $v$ cada constante comparada con $s$)
+  forman un conjunto finito tal que toda $\sigma\in\prod D_s$ es \emph{equivalente} (misma valoración de todos los
+  literales) a alguna $\sigma'\in\prod R_s$. Así la exploración de $\prod R_s\times\prod Q_a$ es exhaustiva.
+\item \textbf{DOM-06 Oscilación:} existe $(\sigma,\alpha)$ alcanzable cuya iteración repite configuración.
+  \textbf{DOM-07/08/09} (BFS sobre configuraciones estables alcanzables desde $\alpha_0$): estado inalcanzable,
+  regla nunca habilitada, regla siempre eclipsada. \textbf{DOM-10/11:} estadísticas y estados alcanzables (\emph{info}).
+\item \textbf{DOM-12 Dependencias:} grafo $r_1\to r_2$ si $r_1$ escribe un actuador que lee $c_{r_2}$; las componentes
+  fuertemente conexas (Tarjan) son las únicas fuentes posibles de oscilación.
+\item \textbf{DOM-20/21/22 Escenarios:} se simula la secuencia de eventos; cada \kw{espera} $a=q$ es un \emph{oráculo}:
+  si el punto fijo tras el evento cumple $\alpha(a)\ne q$, error.
+\end{itemize}
+
+\subsection*{4.3 Sistema de tipos (inferencia por unificación)}
+\[
+\frac{c=\langle v,u\rangle}{\Gamma\vdash c:\kw{magnitud}\langle u\rangle}\ (\textsc{Cant})
+\qquad
+\frac{\Gamma\vdash s:\kw{magnitud}\langle u_s\rangle \quad \Gamma\vdash c:\tau}{\Gamma\vdash \kw{comparar}\ s\bowtie c\ \txt{ok}\ \txt{ si } \tau \doteq \kw{magnitud}\langle u_s\rangle}\ (\textsc{Comp})
+\]
+Las ecuaciones $\tau\doteq\kw{magnitud}\langle u\rangle$ se resuelven por unificación en el motor de tipos de MPS; si los
+constructores difieren (\emph{ppm} vs \emph{°C}) se informa \texttt{incompatible types: magnitud<ppm> and magnitud<\textdegree{}C>}.
+La misma regla se aplica a los eventos \kw{medir}.
+
+\subsection*{4.4 Complejidad esperada}
+Con $S$ sensores (a lo sumo $k$ constantes cada uno), $A$ actuadores (a lo sumo $q$ estados) y $R$ reglas:
+regiones $\prod_s(3k_s+2)=O((3k+2)^S)$, configuraciones $O(q^A)$, exploración
+$O(q^A(3k+2)^S\cdot L\cdot R|c|)$ con $L\le\prod_a|Q_a|$ (palomar); FND $O(2^{|c|})$; conflictos $O(R^2)$ pares;
+Tarjan $O(R+E)$. El peor caso exponencial es inherente: SAT de condiciones es NP-completo y la alcanzabilidad en
+productos de autómatas es PSPACE-completa. Se mitiga con la abstracción por regiones y con límites explícitos que, al
+alcanzarse, se declaran (DOM-13) en vez de dar conclusiones falsas. Análisis y medición en \texttt{docs/teoria.md}~§7.
+
+\section{Artefactos generados y validación}
+\textbf{TextGen:} \texttt{Hogar} $\mapsto$ \texttt{<nombre>.py} (controlador Python 3 autónomo con la misma semántica
+de punto fijo, modo interactivo y demo que verifica los oráculos) y \texttt{Escenario} $\mapsto$ \texttt{<nombre>.md}
+(informe con dispositivos, reglas, verificación formal, conocimiento inferido y traza de simulación).
+\textbf{Validación:} 3 modelos válidos (casa, oficina, invernadero) y 3+ inválidos (tipos/dominio, conflictos, oscilación,
+oráculo incumplido) en el \emph{sandbox}; pruebas \texttt{jetbrains.mps.lang.test} con anotaciones \emph{has error /
+has warning / has type} y 19 pruebas unitarias del razonador fuera de MPS.
+
+\section{Roles del equipo}
+\begin{small}
+\begin{tabular}{@{}p{3.2cm}p{4.4cm}p{8.6cm}@{}}
+\hline
+\textbf{Integrante} & \textbf{Rol} & \textbf{Responsabilidades}\\ \hline
+Santiago Arciniegas & Arquitectura del lenguaje & Estructura (conceptos, interfaces, herencia), editores y proyección tabular, scoping. \\
+Andrés Giral & Razonador & Lógica (FND, SAT, testigos), simulador de punto fijo, abstracción por regiones, BFS y Tarjan. \\
+José Castellanos & Tipos y generación & Sistema de tipos (inferencia/unificación), reglas de verificación, TextGen (Python + informe). \\
+Felipe Niño & Validación y documentación & Modelos sandbox válidos/inválidos, pruebas \texttt{lang.test}, informe teórico y guion del video. \\
+\hline
+\end{tabular}
+\end{small}
+\end{document}
