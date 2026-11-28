@@ -38,7 +38,7 @@ python verificacion\probar_controladores.py .               # prueba los control
 
 - `mps-make.ps1` busca MPS en `%LOCALAPPDATA%\Programs\MPS-2026.2\MPS 2026.2` y un JBR en `<MPS>\jbr` o en `C:\Program Files\JetBrains\*\jbr`. Si están en otro lugar, se indican con `-MpsHome` y `-Java`.
 - `probar_controladores.py` comprueba el código de salida de cada controlador (0 = expectativas OK, 1 = evento rechazado, 2 = oscilación, 3 = expectativa incumplida). También comprueba que las entradas mal escritas (`-h`, `sensor` sin `=`, valores no numéricos, líneas inválidas en `-i`) **nunca** terminen en un *traceback* de Python.
-- Las pruebas `jetbrains.mps.lang.test` se ejecutan desde el IDE: clic derecho en `domus.tests@tests` → *Run tests*.
+- Las pruebas `jetbrains.mps.lang.test` se ejecutan desde el IDE: clic derecho en `domus.tests@tests` → *Run tests* (verificadas en verde en MPS 2026.2: **17/17** en el IDE sin modificar `domus.runtime`, lo que confirma que el `ClassNotFoundException` de `launchtests` es propio del modo consola).
 
 ## Códigos del razonador
 
